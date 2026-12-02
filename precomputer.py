@@ -218,6 +218,8 @@ class CachedFrames:
         try:
             with open(metadata_path, "r", encoding="utf-8") as f:
                 metadata = json.load(f)
+            if not isinstance(metadata, dict):
+                raise ValueError("metadata.json non è un oggetto")
             offsets = [int(o) for o in np.load(os.path.join(cache_dir, INDEX_FILE))]
             file = open(os.path.join(cache_dir, FRAMES_FILE), "rb")
         except (OSError, ValueError) as e:

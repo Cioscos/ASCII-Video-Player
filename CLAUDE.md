@@ -23,12 +23,12 @@ python main.py <video_path> [width] [--fps N] [--batch_size N] [--palette basic|
     [--log_fps] [--log_performance] [--verbose]
 ```
 
-`width` is optional (computed from the terminal size by `auto_width`, reserving 2 rows, or 6 with `--log_fps`). `--cache-limit` is K/M/G (base 1024, default 2G, `0` = no limit; invalid → exit 1). `python main.py` with no arguments opens the interactive menu (needs a TTY, otherwise usage + exit 1); settings persist in `settings.json` (gitignored).
+`width`, `--fps` and `--batch_size` must be integers > 0 (argparse `positive_int`). `width` is optional (computed from the terminal size by `auto_width`, reserving 2 rows, or 6 with `--log_fps`). `--cache-limit` is K/M/G (base 1024, default 2G, `0` = no limit; invalid → exit 1). `python main.py` with no arguments opens the interactive menu (needs a TTY, otherwise usage + exit 1); settings persist in `settings.json` (gitignored).
 
 `run.bat` (gitignored, local) is the typical dev invocation:
 `python main.py videos/5.mp4 300 --fps 60 --batch_size 100 --palette extended --high-performance --audio --log_fps`
 
-Sample videos go in `videos/` (untracked). Logs are written to `logs/` (`ascii_video_<timestamp>.log` plus per-process `Reader.log`/`Converter.log`); the console only shows WARNING+ unless `--verbose`.
+Sample videos go in `videos/` (untracked). Logs are written to `logs/` (`ascii_video_<timestamp>.log` plus per-process `Reader.log`/`Converter.log`); the console only shows WARNING+ unless `--verbose`. `setup_logging` keeps only the 20 most recent `ascii_video_*.log` and deletes `Reader.log`/`Converter.log` at each playback start.
 
 Tests: `.venv/Scripts/python.exe -m pytest -q` from the repo root. `bench.py <video> <width> [--palette P]` benchmarks decode+resize, conversion, bytes/frame and precompute throughput (baseline and final numbers in `docs/superpowers/bench-*.txt`). Beyond the tests, verification of playback is manual: run the player on a short clip in `videos/`, check `logs/`, and test both modes (with and without `--high-performance`) with a character palette, with `--palette box`, with `--palette half` and with `--truecolor`.
 

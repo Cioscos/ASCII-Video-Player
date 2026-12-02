@@ -51,6 +51,12 @@ class RotatingSource:
         """True quando la sorgente corrente è una pipeline."""
         return self._pipeline is not None
 
+    @property
+    def failed(self):
+        """True se la sorgente si è fermata per un errore (avvio fallito o pipeline morta)."""
+        # Lo stop richiesto da noi passa da _stop_pipeline, che azzera _pipeline
+        return self._failed or (self._pipeline is not None and self._pipeline.should_stop.is_set())
+
     def __len__(self):
         return self._total
 

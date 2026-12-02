@@ -164,3 +164,34 @@ def test_pipeline_factory_uses_rotated_dimensions(monkeypatch):
     assert (pipeline.width, pipeline.height) == rotated_dimensions(1920, 1080, 90, None, 200, 60, 2)
     assert pipeline.rotation == 90
     assert pipeline.start_index == 7
+
+
+def test_non_positive_numbers_rejected():
+    import pytest
+    for argv in (["v.mp4", "0"], ["v.mp4", "--fps", "-5"], ["v.mp4", "--batch_size", "0"]):
+        with pytest.raises(SystemExit):
+            main.parse_arguments(argv)
+    assert main.parse_arguments(["v.mp4", "80", "--fps", "24"]).fps == 24
+
+
+def test_setup_logging_prunes_old_logs(tmp_path, monkeypatch):
+    import logging
+    import os
+    from utils import MAX_LOG_FILES, setup_logging
+    monkeypatch.chdir(tmp_path)
+    os.makedirs("logs")
+    for i in range(MAX_LOG_FILES + 5):
+        open(f"logs/ascii_video_20200101_{i:06d}.log", "w").close()
+    open("logs/Reader.log", "w").close()
+    root = logging.getLogger()
+    before, level = list(root.handlers), root.level
+    try:
+        setup_logging()
+        names = os.listdir("logs")
+        assert len(names) == MAX_LOG_FILES and "Reader.log" not in names
+        assert "ascii_video_20200101_000005.log" not in names and "ascii_video_20200101_000006.log" in names
+    finally:
+        for handler in [h for h in root.handlers if h not in before]:
+            root.removeHandler(handler)
+            handler.close()
+        root.setLevel(level)

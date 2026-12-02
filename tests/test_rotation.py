@@ -302,3 +302,29 @@ def test_successful_restore_clears_failed_seek():
     assert src.rotation == 90
     assert (made[-1].rotation, made[-1].start_index) == (90, 20)
     assert src.next_frame() == (20, b"r90-20")
+
+
+def _live_source(video_path):
+    from pipeline import VideoPipeline
+    return RotatingSource(lambda rotation, start: VideoPipeline(
+        video_path, 8, 4, 30, 30, 4, " .", loop_video=False, rotation=rotation, start_index=start), 0)
+
+
+def test_failed_when_pipeline_dies(tmp_path):
+    src = _live_source(str(tmp_path / "manca.mp4"))
+    src.start()
+    try:
+        assert src.next_frame() is None and src.failed
+    finally:
+        src.close()
+
+
+def test_not_failed_at_normal_end(tiny_video):
+    src = _live_source(tiny_video)
+    src.start()
+    try:
+        while src.next_frame() is not None:
+            pass
+        assert not src.failed
+    finally:
+        src.close()

@@ -1,7 +1,13 @@
+import glob
 import logging
 import os
+import shutil
 import sys
 from datetime import datetime
+
+
+# Numero massimo di file ascii_video_*.log tenuti in logs/
+MAX_LOG_FILES = 20
 
 
 def setup_logging(log_fps=False, log_performance=False, console_level=logging.WARNING):
@@ -21,6 +27,14 @@ def setup_logging(log_fps=False, log_performance=False, console_level=logging.WA
     """
     # Crea la directory dei log se non esiste
     os.makedirs('logs', exist_ok=True)
+
+    # Tiene solo i log più recenti; i log dei processi figli ripartono a ogni riproduzione
+    old_logs = sorted(glob.glob('logs/ascii_video_*.log'))[:-(MAX_LOG_FILES - 1)]
+    for path in old_logs + ['logs/Reader.log', 'logs/Converter.log']:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
     # Nome file univoco basato sulla data e ora
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -99,15 +113,8 @@ def get_terminal_size():
     """
     Ottiene le dimensioni del terminale corrente.
 
-    Utilizza l'API del sistema operativo per rilevare le dimensioni attuali
-    del terminale, con valori di fallback in caso di errore.
-
     Returns:
-        tuple: (width, height) - Larghezza e altezza del terminale in caratteri
+        tuple: (width, height) - Larghezza e altezza del terminale in caratteri (80x24 se non rilevabili)
     """
-    try:
-        columns, lines = os.get_terminal_size()
-        return columns, lines
-    except:
-        # Valori di default in caso di errore
-        return 80, 24
+    size = shutil.get_terminal_size((80, 24))
+    return size.columns, size.lines

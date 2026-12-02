@@ -57,6 +57,14 @@ def load_custom_palette(path):
     return palette
 
 
+def positive_int(text):
+    """Tipo argparse: intero maggiore di 0."""
+    value = int(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"deve essere un intero maggiore di 0: {text}")
+    return value
+
+
 CONTROLS_HINT = ("Spazio pausa · q/Esc esci · ←/→ ±5 s · "
                  "↓/↑ ±30 s · r/R ruota · Ctrl+C termina")
 
@@ -75,14 +83,14 @@ def parse_arguments(argv=None):
         description="Real-time ASCII video using a parallel pipeline with separate conversion and rendering."
     )
     parser.add_argument("video_path", type=str, help="Path to the video file")
-    parser.add_argument("width", type=int, nargs='?', default=None,
+    parser.add_argument("width", type=positive_int, nargs='?', default=None,
                         help="Larghezza dell'output ASCII (automatica se omessa)")
-    parser.add_argument("--fps", type=int, default=10, help="Frames per second for extraction (default: 10)")
+    parser.add_argument("--fps", type=positive_int, default=10, help="Frames per second for extraction (default: 10)")
     parser.add_argument("--log_fps", action="store_true", help="Enable logging of display FPS")
     parser.add_argument("--log_performance", action="store_true",
                         help="Enable logging of conversion and rendering performance")
     parser.add_argument("--verbose", action="store_true", help="Show all log messages in the terminal")
-    parser.add_argument("--batch_size", type=int, default=1, help="Batch size for processing frames (default: 1)")
+    parser.add_argument("--batch_size", type=positive_int, default=1, help="Batch size for processing frames (default: 1)")
     parser.add_argument("--high-performance", action="store_true",
                         help="Pre-elabora tutti i frame su disco per migliorare le performance")
     parser.add_argument("--palette", type=str, choices=["basic", "standard", "extended", "box", "half", "custom"],
@@ -152,7 +160,6 @@ def setup_environment(args):
     handlers_before = list(logging.getLogger().handlers)
     try:
         import io
-        import locale
         # Imposta la codifica UTF-8 per evitare problemi con caratteri speciali
         # (una sola volta: il menu può avviare più riproduzioni nello stesso processo)
         global _STDIO_WRAPPED
@@ -164,13 +171,6 @@ def setup_environment(args):
         # Livello INFO per terminale se verbose è attivo, altrimenti WARNING
         console_level = logging.INFO if args.verbose else logging.WARNING
         logger = setup_logging(args.log_fps, args.log_performance, console_level=console_level)
-
-        logger.info(f"Codifica terminale: {locale.getpreferredencoding()}")
-
-        # Controlla se il terminale supporta UTF-8
-        if 'utf-8' not in locale.getpreferredencoding().lower():
-            logger.warning(
-                "Terminale non supporta UTF-8. Alcuni caratteri potrebbero non essere visualizzati correttamente.")
 
     except Exception as e:
         # Configurazione più semplice in caso di errore
@@ -312,7 +312,7 @@ def run_high_performance_mode(args, video_info, ascii_dimensions, ascii_palette,
         freed = sum(sizes.get(os.path.abspath(r), 0) for r in removed_list) / (1024 * 1024)
         print(f"Liberati {freed:.0f} MB rimuovendo {len(removed_list)} cache (limite {args.cache_limit})")
 
-    fps = cached.metadata["effective_fps"]
+    fps = effective_fps  # fa parte della chiave di cache: coincide con quello della cache
     src_h, src_w = video_info[0].shape[:2]
     source = RotatingSource(make_pipeline_factory(args, src_w, src_h, source_fps, ascii_palette),
                             len(cached), cache=CachedFrameSource(cached))
@@ -331,11 +331,12 @@ def run_high_performance_mode(args, video_info, ascii_dimensions, ascii_palette,
             sys.stdout.flush()
 
             if args.audio:
-                audio = _start_audio(args.video_path, fps, logger)
+                audio = _start_audio(args.video_path, logger)
 
             drawn = run_playback(source, fps, display, threading.Event(),
                                  loop=not args.no_loop, stats=stats, audio=audio, controls=keys)
             logger.info(f"Riproduzione terminata, frame mostrati: {drawn}")
+            exit_code = _pipeline_exit_code(source, logger)
         except KeyboardInterrupt:
             logger.info("Interruzione da tastiera")
         except Exception as e:
@@ -425,7 +426,15 @@ def warn_if_frame_too_tall(height, logger):
     return False
 
 
-def _start_audio(video_path, fps, logger):
+def _pipeline_exit_code(source, logger):
+    """Codice di uscita a fine riproduzione: 1 se la pipeline si è fermata per un errore."""
+    if not source.failed:
+        return 0
+    logger.error("Pipeline terminata in modo anomalo (vedi logs/Reader.log e logs/Converter.log)")
+    return 1
+
+
+def _start_audio(video_path, logger):
     """
     Avvia l'audio del video; in caso di problemi continua senza audio.
 
@@ -434,7 +443,7 @@ def _start_audio(video_path, fps, logger):
     """
     try:
         from audio_player import AudioPlayer
-        player = AudioPlayer(video_path, fps)
+        player = AudioPlayer(video_path)
         if player.initialize() and player.start():
             logger.info("Riproduzione audio avviata")
             return player
@@ -485,12 +494,13 @@ def run_standard_mode(args, video_info, ascii_palette, logger):
             sys.stdout.flush()
 
             if args.audio:
-                audio = _start_audio(args.video_path, effective_fps, logger)
+                audio = _start_audio(args.video_path, logger)
 
             drawn = run_playback(source, effective_fps, display, threading.Event(),
                                  loop=False, stats=stats, audio=audio, controls=keys,
                                  seek_loop=not args.no_loop)
             logger.info(f"Riproduzione terminata, frame mostrati: {drawn}")
+            exit_code = _pipeline_exit_code(source, logger)
         except KeyboardInterrupt:
             logger.info("Interruzione da tastiera")
         except Exception as e:
@@ -552,6 +562,12 @@ def play(args):
     try:
         render_calibration_frame(width, new_height)
         logger.info("Calibrazione completata con successo")
+    except KeyboardInterrupt:
+        # Come Ctrl+C in riproduzione: uscita pulita (dal menu si torna al menu senza errori)
+        logger.info("Calibrazione interrotta da tastiera")
+        sys.stdout.write(RESET_AND_SHOW_CURSOR + "\n")
+        sys.stdout.flush()
+        return 0
     except Exception as e:
         logger.error(f"Errore durante la calibrazione: {e}")
 
