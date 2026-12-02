@@ -344,6 +344,7 @@ def run_high_performance_mode(args, video_info, ascii_dimensions, ascii_palette,
             drawn = run_playback(source, fps, display, threading.Event(),
                                  loop=not args.no_loop, stats=stats, audio=audio, controls=keys)
             logger.info(f"Riproduzione terminata, frame mostrati: {drawn}")
+            exit_code = _pipeline_exit_code(source, logger)
         except KeyboardInterrupt:
             logger.info("Interruzione da tastiera")
         except Exception as e:
@@ -433,6 +434,14 @@ def warn_if_frame_too_tall(height, logger):
     return False
 
 
+def _pipeline_exit_code(source, logger):
+    """Codice di uscita a fine riproduzione: 1 se la pipeline si è fermata per un errore."""
+    if not source.failed:
+        return 0
+    logger.error("Pipeline terminata in modo anomalo (vedi logs/Reader.log e logs/Converter.log)")
+    return 1
+
+
 def _start_audio(video_path, fps, logger):
     """
     Avvia l'audio del video; in caso di problemi continua senza audio.
@@ -499,6 +508,7 @@ def run_standard_mode(args, video_info, ascii_palette, logger):
                                  loop=False, stats=stats, audio=audio, controls=keys,
                                  seek_loop=not args.no_loop)
             logger.info(f"Riproduzione terminata, frame mostrati: {drawn}")
+            exit_code = _pipeline_exit_code(source, logger)
         except KeyboardInterrupt:
             logger.info("Interruzione da tastiera")
         except Exception as e:
