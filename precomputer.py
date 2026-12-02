@@ -128,7 +128,7 @@ def precompute(video_path, width, height, source_fps, target_fps, palette, cache
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     expected = None
     if total > 0:
-        expected = sum(1 for i in range(total) if decimator.should_keep(i))
+        expected = decimator.kept_count(total)
         if max_frames is not None:
             expected = min(expected, max_frames)
 
