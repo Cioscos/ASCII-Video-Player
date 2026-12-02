@@ -7,7 +7,7 @@ from utils import get_terminal_size
 HIDE_CURSOR = '\033[?25l'
 SHOW_CURSOR = '\033[?25h'
 CLEAR_SCREEN = '\033[2J\033[H'
-RESET_TERMINAL = '\033[!p\033[2J\033[H'  # Reset completo del terminale
+RESET_TERMINAL = '\033[!p\033[2J\033[H'  # Soft reset del terminale e pulizia dello schermo
 
 
 def generate_calibration_frame(width, height):
@@ -48,8 +48,7 @@ def generate_calibration_frame(width, height):
         rows.append(row)
 
     # Riga inferiore (bordo)
-    if height > 1:
-        rows.append(BORDER_CHAR * width)
+    rows.append(BORDER_CHAR * width)
 
     # Sovrascrivere la croce verticale
     center_x = width // 2
@@ -104,7 +103,7 @@ def render_calibration_frame(width, height):
     # Attendi l'input dell'utente (Ctrl+C viene gestito dal chiamante)
     input()
 
-    # Resetta completamente il terminale (rimuove lo scrollback buffer)
+    # Soft reset del terminale e pulizia dello schermo
     sys.stdout.write(RESET_TERMINAL)
     sys.stdout.flush()
 
