@@ -1,5 +1,6 @@
 import logging
 import os
+import shutil
 import sys
 from datetime import datetime
 
@@ -99,15 +100,8 @@ def get_terminal_size():
     """
     Ottiene le dimensioni del terminale corrente.
 
-    Utilizza l'API del sistema operativo per rilevare le dimensioni attuali
-    del terminale, con valori di fallback in caso di errore.
-
     Returns:
-        tuple: (width, height) - Larghezza e altezza del terminale in caratteri
+        tuple: (width, height) - Larghezza e altezza del terminale in caratteri (80x24 se non rilevabili)
     """
-    try:
-        columns, lines = os.get_terminal_size()
-        return columns, lines
-    except:
-        # Valori di default in caso di errore
-        return 80, 24
+    size = shutil.get_terminal_size((80, 24))
+    return size.columns, size.lines
