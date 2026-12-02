@@ -88,7 +88,7 @@ def _read_entry(path: str) -> CacheEntry:
         truecolor=bool(metadata.get("truecolor", False)),
         size_bytes=size,
         last_used=last_used,
-        obsolete=version is not None and version != CONVERTER_VERSION,
+        obsolete=version != CONVERTER_VERSION,
     )
 
 

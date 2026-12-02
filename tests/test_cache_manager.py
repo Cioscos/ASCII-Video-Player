@@ -85,3 +85,12 @@ def test_open_updates_last_used(tiny_video, tmp_path):
         assert os.path.getmtime(meta) > 1000
     finally:
         cached.close()
+
+
+def test_metadata_without_version_is_obsolete(tmp_path):
+    import json
+    from cache_manager import list_caches
+    cache = tmp_path / "v_abc"
+    cache.mkdir()
+    (cache / "metadata.json").write_text(json.dumps({"video_path": "/v/a.mp4"}))
+    assert list_caches(str(tmp_path))[0].obsolete
