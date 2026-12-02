@@ -25,7 +25,20 @@ def auto_width(src_w: int, src_h: int, term_cols: int, term_rows: int, reserved_
     return lo
 
 
-class AsciiConverter:
+class _Converter:
+    """Parte comune dei converter: le sottoclassi definiscono width, height, palette e convert()."""
+
+    def resize(self, frame):
+        """Ridimensiona il frame alla griglia di pixel del converter (nearest neighbour)."""
+        return cv2.resize(frame, (self.width, pixel_rows(self.height, self.palette)),
+                          interpolation=cv2.INTER_NEAREST)
+
+    def convert_frame(self, frame) -> bytes:
+        """Ridimensiona e converte un frame sorgente."""
+        return self.convert(self.resize(frame))
+
+
+class AsciiConverter(_Converter):
     """Converte frame BGR in byte UTF-8 con sequenze ANSI; il colore e' emesso solo al cambio."""
 
     def __init__(self, width: int, height: int, palette: str):
@@ -47,30 +60,15 @@ class AsciiConverter:
             self.short_tok[k] = ch.encode("utf-8")
         self.row_end = b"\033[0m\n"
 
-    def resize(self, frame):
-        """Ridimensiona il frame alla griglia ASCII (nearest neighbour)."""
-        return cv2.resize(frame, (self.width, self.height), interpolation=cv2.INTER_NEAREST)
-
     def convert(self, resized) -> bytes:
         """Converte un frame gia' ridimensionato (H, W, 3 BGR); nessun '\\n' finale."""
-        h, w = resized.shape[:2]
         gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY)
-        b = resized[:, :, 0].astype(np.int16)
-        g = resized[:, :, 1].astype(np.int16)
-        r = resized[:, :, 2].astype(np.int16)
-        color = 16 + 36 * np.minimum(5, r // 43) + 6 * np.minimum(5, g // 43) + np.minimum(5, b // 43)
+        color = _color256(resized)
         k = self.char_lut[gray]
         change = np.ones(color.shape, dtype=bool)
         change[:, 1:] = color[:, 1:] != color[:, :-1]
         cells = np.where(change, self.full_tok[color - 16, k], self.short_tok[k])
-        grid = np.empty((h, w + 1), dtype=object)
-        grid[:, :w] = cells
-        grid[:, w] = self.row_end
-        return b"".join(grid.ravel().tolist())[:-1]
-
-    def convert_frame(self, frame) -> bytes:
-        """Ridimensiona e converte un frame sorgente."""
-        return self.convert(self.resize(frame))
+        return _join_grid(cells, self.row_end)
 
 
 HALF_CHAR = '▀'
@@ -89,7 +87,7 @@ def _color256(resized):
     return 16 + 36 * np.minimum(5, r // 43) + 6 * np.minimum(5, g // 43) + np.minimum(5, b // 43)
 
 
-class HalfBlockConverter:
+class HalfBlockConverter(_Converter):
     """Converte frame BGR in mezzi blocchi '▀': colore testo = pixel sopra, sfondo = pixel sotto."""
 
     def __init__(self, width: int, height: int):
@@ -104,27 +102,15 @@ class HalfBlockConverter:
         self.short_tok = half
         self.row_end = b"\033[0m\n"
 
-    def resize(self, frame):
-        """Ridimensiona il frame a width x (2 * height) pixel (nearest neighbour)."""
-        return cv2.resize(frame, (self.width, 2 * self.height), interpolation=cv2.INTER_NEAREST)
-
     def convert(self, resized) -> bytes:
         """Converte un frame gia' ridimensionato (2*H, W, 3 BGR); nessun '\n' finale."""
         color = _color256(resized)
         top = color[0::2]
         bot = color[1::2]
-        h, w = top.shape
         change = np.ones(top.shape, dtype=bool)
         change[:, 1:] = (top[:, 1:] != top[:, :-1]) | (bot[:, 1:] != bot[:, :-1])
         cells = np.where(change, self.full_tok[top - 16, bot - 16], self.short_tok)
-        grid = np.empty((h, w + 1), dtype=object)
-        grid[:, :w] = cells
-        grid[:, w] = self.row_end
-        return b"".join(grid.ravel().tolist())[:-1]
-
-    def convert_frame(self, frame) -> bytes:
-        """Ridimensiona e converte un frame sorgente."""
-        return self.convert(self.resize(frame))
+        return _join_grid(cells, self.row_end)
 
 
 _NUM_TOK = np.array([str(v).encode() for v in range(256)], dtype=object)
@@ -147,7 +133,7 @@ def _join_grid(cells, row_end):
     return b"".join(grid.ravel().tolist())[:-1]
 
 
-class TrueColorConverter:
+class TrueColorConverter(_Converter):
     """Come AsciiConverter ma con colore 24 bit (ESC[38;2;R;G;Bm), emesso solo al cambio."""
 
     def __init__(self, width: int, height: int, palette: str):
@@ -164,10 +150,6 @@ class TrueColorConverter:
             self.char_tok[k] = ch.encode("utf-8")
         self.row_end = b"\033[0m\n"
 
-    def resize(self, frame):
-        """Ridimensiona il frame alla griglia ASCII (nearest neighbour)."""
-        return cv2.resize(frame, (self.width, self.height), interpolation=cv2.INTER_NEAREST)
-
     def convert(self, resized) -> bytes:
         """Converte un frame gia' ridimensionato (H, W, 3 BGR); nessun '\\n' finale."""
         gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY)
@@ -183,12 +165,8 @@ class TrueColorConverter:
         cells.ravel()[idx] = full
         return _join_grid(cells, self.row_end)
 
-    def convert_frame(self, frame) -> bytes:
-        """Ridimensiona e converte un frame sorgente."""
-        return self.convert(self.resize(frame))
 
-
-class TrueColorHalfConverter:
+class TrueColorHalfConverter(_Converter):
     """Mezzi blocchi '▀' a colore 24 bit: testo = pixel sopra, sfondo = pixel sotto."""
 
     def __init__(self, width: int, height: int):
@@ -197,10 +175,6 @@ class TrueColorHalfConverter:
         self.palette = 'half'
         self.half_tok = HALF_CHAR.encode("utf-8")
         self.row_end = b"\033[0m\n"
-
-    def resize(self, frame):
-        """Ridimensiona il frame a width x (2 * height) pixel (nearest neighbour)."""
-        return cv2.resize(frame, (self.width, 2 * self.height), interpolation=cv2.INTER_NEAREST)
 
     def convert(self, resized) -> bytes:
         """Converte un frame gia' ridimensionato (2*H, W, 3 BGR); nessun '\\n' finale."""
@@ -220,10 +194,6 @@ class TrueColorHalfConverter:
                 + b"m" + self.half_tok)
         cells.ravel()[idx] = full
         return _join_grid(cells, self.row_end)
-
-    def convert_frame(self, frame) -> bytes:
-        """Ridimensiona e converte un frame sorgente."""
-        return self.convert(self.resize(frame))
 
 
 def make_converter(width: int, height: int, palette: str, truecolor: bool = False):
