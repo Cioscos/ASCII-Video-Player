@@ -320,7 +320,7 @@ def run_high_performance_mode(args, video_info, ascii_dimensions, ascii_palette,
         freed = sum(sizes.get(os.path.abspath(r), 0) for r in removed_list) / (1024 * 1024)
         print(f"Liberati {freed:.0f} MB rimuovendo {len(removed_list)} cache (limite {args.cache_limit})")
 
-    fps = cached.metadata["effective_fps"]
+    fps = effective_fps  # fa parte della chiave di cache: coincide con quello della cache
     src_h, src_w = video_info[0].shape[:2]
     source = RotatingSource(make_pipeline_factory(args, src_w, src_h, source_fps, ascii_palette),
                             len(cached), cache=CachedFrameSource(cached))

@@ -138,3 +138,12 @@ def test_precompute_half_truecolor_roundtrip(tiny_video, tmp_path):
         assert c.frame(3) == make_converter(32, 8, "half", truecolor=True).convert_frame(nth_kept_frame(tiny_video, 3))
     finally:
         c.close()
+
+
+def test_open_rejects_non_dict_metadata(tmp_path):
+    import numpy as np
+    from precomputer import CachedFrames
+    (tmp_path / "metadata.json").write_text("[]")
+    (tmp_path / "frames.bin").write_bytes(b"x")
+    np.save(tmp_path / "index.npy", np.array([0, 1], dtype=np.int64))
+    assert CachedFrames.open(str(tmp_path)) is None
