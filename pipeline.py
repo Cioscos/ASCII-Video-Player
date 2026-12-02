@@ -98,8 +98,7 @@ def frame_reader_process(video_path, width, height, source_fps, target_fps, fram
                 logger.warning(f"Posizionamento al frame sorgente {source_index} non riuscito")
         elif rotation:
             logger.info(f"Rotazione {rotation}°")
-        grabbed_in_lap = 0
-        offset_lap = start_index > 0  # il giro corrente non parte da 0
+        lap_start = source_index  # indice sorgente da cui parte il giro corrente
         # Il primo batch di ogni avvio parte con un solo frame, così il primo
         # frame compare subito; i successivi (anche dopo il loop) sono interi
         limit = 1
@@ -109,9 +108,9 @@ def frame_reader_process(video_path, width, height, source_fps, target_fps, fram
                     if not put_until_stopped(frame_queue, batch, should_stop):
                         break
                     batch = []
-                if not loop_video or (grabbed_in_lap == 0 and not offset_lap):
+                if not loop_video or source_index == 0:
                     # Fine video senza loop, oppure nessun frame letto in un giro intero
-                    if grabbed_in_lap == 0:
+                    if source_index == lap_start:
                         logger.warning("Nessun frame letto dal video, fine riproduzione")
                     put_until_stopped(frame_queue, END_OF_VIDEO_MARKER, should_stop)
                     logger.info("Fine del video, marker inviato")
@@ -121,11 +120,9 @@ def frame_reader_process(video_path, width, height, source_fps, target_fps, fram
                 video = cv2.VideoCapture(video_path)
                 source_index = 0
                 decimated_index = 0
-                grabbed_in_lap = 0
-                offset_lap = False
+                lap_start = 0
                 continue
 
-            grabbed_in_lap += 1
             keep = decimator.should_keep(source_index)
             source_index += 1
             if not keep:

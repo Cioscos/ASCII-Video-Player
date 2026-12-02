@@ -81,17 +81,7 @@ class RotatingSource:
 
     def seek(self, index):
         """Il prossimo frame sarà quello con questo indice."""
-        self._pending = None
-        self._failed = False
-        if self._pipeline is None and self._cache is not None:
-            self._cache.seek(index)
-        else:
-            self._stop_pipeline()
-            try:
-                self._launch(self.rotation, index, wait=True)
-            except Exception:
-                self._stop_pipeline()
-                self._failed = True
+        self._failed = not self._switch(self.rotation, index, wait=True)
         self._last = index - 1
 
     def rotate(self, step):
@@ -106,26 +96,34 @@ class RotatingSource:
         previous = self.rotation
         angle = ROTATIONS[(ROTATIONS.index(previous) + step) % len(ROTATIONS)]
         start = self._last + 1
-        self._stop_pipeline()
-        self._pending = None
-        if angle == 0 and self._cache is not None:
-            self._cache.seek(start)
-            self.rotation = 0
+        if self._switch(angle, start, wait=True):
+            self.rotation = angle
             self._failed = False
             return True
-        try:
-            self._launch(angle, start, wait=True)
-        except Exception:
-            self._stop_pipeline()
-            self._restore(previous, start)
-            return False
-        self.rotation = angle
-        self._failed = False
-        return True
+        # Ripristina la sorgente precedente, che riparte da start
+        self._failed = not self._switch(previous, start, wait=False)
+        return False
 
     def close(self):
         """Ferma la pipeline corrente (idempotente)."""
         self._stop_pipeline()
+
+    def _switch(self, rotation, start, wait):
+        """
+        Passa alla sorgente per `rotation` (cache a 0 gradi, altrimenti una nuova
+        pipeline) a partire dal frame `start`. Restituisce False se l'avvio fallisce.
+        """
+        self._stop_pipeline()
+        self._pending = None
+        if rotation == 0 and self._cache is not None:
+            self._cache.seek(start)
+            return True
+        try:
+            self._launch(rotation, start, wait=wait)
+        except Exception:
+            self._stop_pipeline()
+            return False
+        return True
 
     def _launch(self, rotation, start, wait=False):
         """Crea e avvia una pipeline; con wait tiene il primo frame come prossimo."""
@@ -147,19 +145,3 @@ class RotatingSource:
             finally:
                 self._pipeline = None
                 self._psource = None
-
-    def _restore(self, rotation, start):
-        """Ripristina la sorgente precedente dopo una rotazione fallita."""
-        self._pending = None
-        self.rotation = rotation
-        if rotation == 0 and self._cache is not None:
-            self._cache.seek(start)
-            self._failed = False
-            return
-        try:
-            self._launch(rotation, start)
-        except Exception:
-            self._stop_pipeline()
-            self._failed = True
-        else:
-            self._failed = False  # la sorgente ripristinata riparte da start

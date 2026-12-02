@@ -97,24 +97,35 @@ def marked_video(tmp_path):
     return path
 
 
-def run_reader(monkeypatch, video, width, height, queue_cls=None, stop=None, **kw):
-    """Esegue frame_reader_process nel processo di test e restituisce [(indice, ndarray)]."""
+def _reader_batches(monkeypatch, video, width=32, height=24, batch_size=10, loop=False, stop_after=None, **kw):
+    """
+    Esegue frame_reader_process nel processo di test e restituisce gli elementi
+    grezzi della coda; con stop_after ferma il lettore dopo quel numero di elementi.
+    """
     import queue, signal, threading
-    from pipeline import END_OF_VIDEO_MARKER, frame_reader_process
+    from pipeline import frame_reader_process
     monkeypatch.setattr(signal, "signal", lambda *a: None)  # non disattivare Ctrl+C di pytest
-    q = (queue_cls or queue.Queue)()
-    stop = stop or threading.Event()
-    frame_reader_process(video, width, height, 24.0, 12, q, stop, 100, kw.pop("loop", False), **kw)
-    out = []
-    while True:
-        try:
-            item = q.get_nowait()
-        except queue.Empty:
-            break
-        if item == END_OF_VIDEO_MARKER:
-            break
-        out.extend(item)
-    return out
+    stop = threading.Event()
+    items = []
+
+    class RecordingQueue(queue.Queue):
+        def put(self, item, *a, **k):
+            items.append(item)
+            if stop_after is not None and len(items) >= stop_after:
+                stop.set()
+
+        def cancel_join_thread(self):
+            pass
+
+    frame_reader_process(video, width, height, 24.0, 12, RecordingQueue(), stop, batch_size, loop, **kw)
+    return items
+
+
+def run_reader(monkeypatch, video, width, height, **kw):
+    """Come _reader_batches (batch_size 100), ma restituisce i frame [(indice, ndarray)] senza marker."""
+    from pipeline import END_OF_VIDEO_MARKER
+    items = _reader_batches(monkeypatch, video, width, height, batch_size=100, **kw)
+    return [f for item in items if item != END_OF_VIDEO_MARKER for f in item]
 
 
 def test_reader_rotates_clockwise_90(monkeypatch, marked_video):
@@ -142,20 +153,7 @@ def test_reader_start_past_end(monkeypatch, marked_video):
 
 
 def test_reader_start_past_end_with_loop_restarts(monkeypatch, marked_video):
-    import queue
-    import threading
-    stop = threading.Event()
-
-    class StoppingQueue(queue.Queue):
-        def put(self, item, *a, **k):
-            super().put(item, *a, **k)
-            stop.set()
-
-        def cancel_join_thread(self):
-            pass
-
-    frames = run_reader(monkeypatch, marked_video, 32, 24, queue_cls=StoppingQueue, stop=stop,
-                        loop=True, start_index=500)
+    frames = run_reader(monkeypatch, marked_video, 32, 24, stop_after=1, loop=True, start_index=500)
     assert frames and frames[0][0] == 0
 
 
@@ -178,27 +176,6 @@ def test_next_frame_timeout_raises():
                            workers_alive=lambda: True, logger=logging.getLogger("fake"))
     with pytest.raises(TimeoutError):
         _PipelineFrameSource(fake).next_frame(timeout=0.3)
-
-
-def _reader_batches(monkeypatch, video, loop=False, stop_after=None, **kw):
-    """Esegue frame_reader_process (batch_size 10) e restituisce gli elementi grezzi della coda."""
-    import queue, signal, threading
-    from pipeline import frame_reader_process
-    monkeypatch.setattr(signal, "signal", lambda *a: None)
-    stop = threading.Event()
-    items = []
-
-    class RecordingQueue(queue.Queue):
-        def put(self, item, *a, **k):
-            items.append(item)
-            if stop_after is not None and len(items) >= stop_after:
-                stop.set()
-
-        def cancel_join_thread(self):
-            pass
-
-    frame_reader_process(video, 32, 24, 24.0, 12, RecordingQueue(), stop, 10, loop, **kw)
-    return items
 
 
 def test_reader_first_batch_has_one_frame(monkeypatch, marked_video):

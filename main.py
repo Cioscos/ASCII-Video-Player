@@ -6,7 +6,6 @@ import threading
 
 import cv2
 
-from ascii_converter import auto_width, compute_ascii_height
 from cache_manager import DEFAULT_LIMIT, enforce_limit, list_caches, parse_size
 from calibration_frame import render_calibration_frame
 from pipeline import VideoPipeline
@@ -60,7 +59,6 @@ def load_custom_palette(path):
 
 CONTROLS_HINT = ("Spazio pausa · q/Esc esci · ←/→ ±5 s · "
                  "↓/↑ ±30 s · r/R ruota · Ctrl+C termina")
-CONTROLS_HINT_HP = CONTROLS_HINT
 
 
 def parse_arguments(argv=None):
@@ -299,11 +297,11 @@ def run_high_performance_mode(args, video_info, ascii_dimensions, ascii_palette,
             return 0
         except Exception as e:
             logger.exception(f"Pre-elaborazione fallita: {e}. Utilizzo modalità standard")
-            return run_standard_mode(args, video_info, ascii_dimensions, ascii_palette, logger)
+            return run_standard_mode(args, video_info, ascii_palette, logger)
         cached = CachedFrames.open(cache_dir) if cache_dir is not None else None
         if cached is None:
             logger.error("Pre-elaborazione non riuscita, utilizzo modalità standard")
-            return run_standard_mode(args, video_info, ascii_dimensions, ascii_palette, logger)
+            return run_standard_mode(args, video_info, ascii_palette, logger)
 
     # Applica il limite di spazio, preservando la cache appena usata
     sizes = {os.path.abspath(e.path): e.size_bytes for e in list_caches("cached_frames")}
@@ -325,7 +323,7 @@ def run_high_performance_mode(args, video_info, ascii_dimensions, ascii_palette,
     with _open_controls() as keys:
         try:
             print("\nASCII Video Player avviato in modalità high-performance!")
-            print(CONTROLS_HINT_HP + "\n")
+            print(CONTROLS_HINT + "\n")
             if not args.no_loop:
                 print("Il video si ripeterà automaticamente alla fine")
             else:
@@ -350,20 +348,6 @@ def run_high_performance_mode(args, video_info, ascii_dimensions, ascii_palette,
     if stats is not None:
         logger.info(stats.summary())
     return exit_code
-
-
-def decimated_total(frame_count, source_fps, target_fps):
-    """Numero di frame tenuti dal decimatore fra i `frame_count` frame sorgente."""
-    if frame_count <= 0:
-        return 0
-    import math
-    from playback import FrameDecimator
-    n = int(frame_count)
-    ratio = FrameDecimator(source_fps, target_fps).ratio
-    if ratio >= 1.0:
-        return n
-    # Forma chiusa di sum(should_keep(i) for i in range(n)): la somma è telescopica
-    return math.floor((n - 1) * ratio + 1e-9) + 1
 
 
 def make_pipeline_factory(args, src_w, src_h, source_fps, ascii_palette):
@@ -460,15 +444,13 @@ def _start_audio(video_path, fps, logger):
     return None
 
 
-def run_standard_mode(args, video_info, ascii_dimensions, ascii_palette, logger):
+def run_standard_mode(args, video_info, ascii_palette, logger):
     """
     Esegue il video in modalità standard: pipeline multi-processo e riproduzione nel thread principale.
 
     Args:
         args (argparse.Namespace): Gli argomenti parsati
         video_info (tuple): (frame, fps_originale, frame_totali)
-        ascii_dimensions (tuple): (width, height); non usato, le dimensioni
-            sono calcolate dalla fabbrica di pipeline
         ascii_palette (str): Palette ASCII da utilizzare
         logger (logging.Logger): Logger configurato
 
@@ -481,9 +463,10 @@ def run_standard_mode(args, video_info, ascii_dimensions, ascii_palette, logger)
 
     source_fps = video_info[1]
     src_h, src_w = video_info[0].shape[:2]
-    effective_fps = FrameDecimator(source_fps, args.fps).effective_fps
+    decimator = FrameDecimator(source_fps, args.fps)
+    effective_fps = decimator.effective_fps
     source = RotatingSource(make_pipeline_factory(args, src_w, src_h, source_fps, ascii_palette),
-                            decimated_total(video_info[2], source_fps, args.fps))
+                            decimator.kept_count(video_info[2]))
     display = TerminalDisplay()
     stats = FpsStats(effective_fps) if args.log_fps else None
     audio = None
@@ -558,12 +541,10 @@ def play(args):
     logger.info(f"Dimensioni terminale: {term_width}x{term_height}")
 
     src_h, src_w = frame.shape[:2]
+    width, new_height = rotated_dimensions(src_w, src_h, 0, args.width, term_width, term_height,
+                                           reserved_rows(args.log_fps))
     if args.width is None:
-        width = auto_width(src_w, src_h, term_width, term_height, reserved_rows(args.log_fps))
         logger.info(f"Larghezza automatica scelta: {width}")
-    else:
-        width = args.width
-    new_height = compute_ascii_height(src_w, src_h, width)
 
     logger.info(f"Dimensioni output ASCII: {width}x{new_height} (aspect ratio video: {src_h / src_w:.2f})")
 
@@ -598,7 +579,6 @@ def play(args):
             return run_standard_mode(
                 args,
                 (frame, fps_originale, frame_totali),
-                (width, new_height),
                 ascii_palette,
                 logger
             )

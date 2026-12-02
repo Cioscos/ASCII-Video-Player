@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 SEEK_SHORT_S = 5
 SEEK_LONG_S = 30
 PAUSE_TEXT = "⏸ In pausa"
-SEEK_UNAVAILABLE_TEXT = "Seek disponibile solo con --high-performance"
+SEEK_UNAVAILABLE_TEXT = "Seek non disponibile"
 STATUS_SECONDS = 2.0
 ROTATING_TEXT = "Rotazione {}°…"
 ROTATE_FAILED_TEXT = "Rotazione non riuscita"
@@ -52,6 +52,16 @@ class FrameDecimator:
         if self.ratio >= 1.0 or source_index <= 0:
             return True
         return math.floor(source_index * self.ratio + 1e-9) > math.floor((source_index - 1) * self.ratio + 1e-9)
+
+    def kept_count(self, frame_count):
+        """Numero di frame tenuti fra i primi `frame_count` frame sorgente."""
+        if frame_count <= 0:
+            return 0
+        n = int(frame_count)
+        if self.ratio >= 1.0:
+            return n
+        # Forma chiusa di sum(should_keep(i) for i in range(n)): la somma è telescopica
+        return math.floor((n - 1) * self.ratio + 1e-9) + 1
 
     def source_index(self, decimated_index):
         """Indice sorgente del frame decimato `decimated_index` (inverso di `should_keep`)."""
@@ -332,9 +342,7 @@ class _KeyHandler:
             self.audio.set_paused(True)
 
     def _rotate(self, step, n, last):
-        """Ruota il video di step quarti di giro (positivo = orario) se la sorgente lo supporta."""
-        if not hasattr(self.source, "rotate"):
-            return
+        """Ruota il video di step quarti di giro (positivo = orario)."""
         self.interrupted = True
         target = (getattr(self.source, "rotation", 0) + 90 * step) % 360
         self._wait_screen(ROTATING_TEXT.format(target), last)
@@ -351,7 +359,7 @@ class _KeyHandler:
 
     def _seek(self, seconds, n, last):
         """Seek di `seconds` secondi rispetto all'ultimo frame disegnato."""
-        if not hasattr(self.source, "seek"):
+        if not self._can_seek():
             self.overlay.set_status(SEEK_UNAVAILABLE_TEXT, self.clock.now())
             return
         current = last[0] if last is not None else 0
