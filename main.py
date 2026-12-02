@@ -160,7 +160,6 @@ def setup_environment(args):
     handlers_before = list(logging.getLogger().handlers)
     try:
         import io
-        import locale
         # Imposta la codifica UTF-8 per evitare problemi con caratteri speciali
         # (una sola volta: il menu può avviare più riproduzioni nello stesso processo)
         global _STDIO_WRAPPED
@@ -172,13 +171,6 @@ def setup_environment(args):
         # Livello INFO per terminale se verbose è attivo, altrimenti WARNING
         console_level = logging.INFO if args.verbose else logging.WARNING
         logger = setup_logging(args.log_fps, args.log_performance, console_level=console_level)
-
-        logger.info(f"Codifica terminale: {locale.getpreferredencoding()}")
-
-        # Controlla se il terminale supporta UTF-8
-        if 'utf-8' not in locale.getpreferredencoding().lower():
-            logger.warning(
-                "Terminale non supporta UTF-8. Alcuni caratteri potrebbero non essere visualizzati correttamente.")
 
     except Exception as e:
         # Configurazione più semplice in caso di errore
