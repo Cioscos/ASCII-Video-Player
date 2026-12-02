@@ -125,9 +125,9 @@ class AudioPlayer:
         """
         Callback per il sounddevice stream (eseguito sul thread audio).
 
-        Applica l'eventuale risincronizzazione pendente, copia i campioni con
-        wrap-around (l'audio va in loop insieme al video) e avanza audio_time.
-        Se il tempo richiesto è oltre la fine dell'audio emette silenzio.
+        Applica l'eventuale risincronizzazione pendente, copia i campioni e
+        avanza audio_time. Oltre la fine dell'audio emette silenzio: al loop
+        del video è update_video_time a riportare l'audio all'inizio.
         Non registra log né restituisce mai CallbackStop.
 
         Args:
@@ -158,23 +158,14 @@ class AudioPlayer:
             outdata.fill(0)
             return
 
-        if self.audio_time * self.samplerate >= total:
-            # Video oltre la fine dell'audio (audio più corto): silenzio, senza
-            # ripartire dall'inizio, finché un seek non torna sotto la durata.
-            # audio_time segue il video, così non si generano seek a ogni frame.
-            outdata.fill(0)
-            self.audio_time += frames / self.samplerate
-            return
-
-        pos = int(self.audio_time * self.samplerate) % total
-        done = 0
-        while done < frames:
-            n = min(frames - done, total - pos)
-            outdata[done:done + n] = audio[pos:pos + n]
-            done += n
-            pos = (pos + n) % total
-
-        self.audio_time = (self.audio_time + frames / self.samplerate) % (total / self.samplerate)
+        # Oltre la fine dell'audio (audio più corto del video): silenzio, senza
+        # ripartire dall'inizio, finché un seek non torna sotto la durata.
+        # audio_time segue il video, così non si generano seek a ogni frame.
+        pos = int(self.audio_time * self.samplerate)
+        n = max(0, min(frames, total - pos))
+        outdata[:n] = audio[pos:pos + n]
+        outdata[n:] = 0
+        self.audio_time += frames / self.samplerate
 
     def _audio_thread_func(self):
         """

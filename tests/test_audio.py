@@ -4,13 +4,13 @@ import pytest
 from audio_player import AudioPlayer
 
 
-def test_callback_wraps_at_end():
+def test_callback_outputs_silence_at_end():
     p = AudioPlayer("x")
     p.load_array(np.arange(10, dtype=np.float64).reshape(10, 1).repeat(2, 1), 10)
     p.audio_time = 0.8
-    out = np.zeros((4, 2), np.float32)
+    out = np.ones((4, 2), np.float32)
     assert p._audio_callback(out, 4, None, None) is None
-    assert out[:, 0].tolist() == [8, 9, 0, 1] and not p.should_stop.is_set()
+    assert out[:, 0].tolist() == [8, 9, 0, 0] and p.audio_time == pytest.approx(1.2)
 
 
 def test_resync_applied_before_copy():
