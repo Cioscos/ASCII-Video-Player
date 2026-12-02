@@ -57,6 +57,14 @@ def load_custom_palette(path):
     return palette
 
 
+def positive_int(text):
+    """Tipo argparse: intero maggiore di 0."""
+    value = int(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"deve essere un intero maggiore di 0: {text}")
+    return value
+
+
 CONTROLS_HINT = ("Spazio pausa · q/Esc esci · ←/→ ±5 s · "
                  "↓/↑ ±30 s · r/R ruota · Ctrl+C termina")
 
@@ -75,14 +83,14 @@ def parse_arguments(argv=None):
         description="Real-time ASCII video using a parallel pipeline with separate conversion and rendering."
     )
     parser.add_argument("video_path", type=str, help="Path to the video file")
-    parser.add_argument("width", type=int, nargs='?', default=None,
+    parser.add_argument("width", type=positive_int, nargs='?', default=None,
                         help="Larghezza dell'output ASCII (automatica se omessa)")
-    parser.add_argument("--fps", type=int, default=10, help="Frames per second for extraction (default: 10)")
+    parser.add_argument("--fps", type=positive_int, default=10, help="Frames per second for extraction (default: 10)")
     parser.add_argument("--log_fps", action="store_true", help="Enable logging of display FPS")
     parser.add_argument("--log_performance", action="store_true",
                         help="Enable logging of conversion and rendering performance")
     parser.add_argument("--verbose", action="store_true", help="Show all log messages in the terminal")
-    parser.add_argument("--batch_size", type=int, default=1, help="Batch size for processing frames (default: 1)")
+    parser.add_argument("--batch_size", type=positive_int, default=1, help="Batch size for processing frames (default: 1)")
     parser.add_argument("--high-performance", action="store_true",
                         help="Pre-elabora tutti i frame su disco per migliorare le performance")
     parser.add_argument("--palette", type=str, choices=["basic", "standard", "extended", "box", "half", "custom"],
