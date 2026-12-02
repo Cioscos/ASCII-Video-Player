@@ -1,8 +1,7 @@
-import sounddevice as sd
-import numpy as np
-import time
-import threading
 import logging
+
+import numpy as np
+import sounddevice as sd
 
 # Campioni per blocco nella decodifica della traccia audio
 _DECODE_CHUNK = 50000
@@ -12,47 +11,33 @@ class AudioPlayer:
     """
     Classe per la riproduzione sincronizzata dell'audio di un video.
 
-    Gestisce la sincronizzazione audio/video anche quando gli FPS sono più lenti del previsto,
-    adattando la riproduzione audio in tempo reale in base all'avanzamento dei frame video.
+    L'audio segue il video: run_playback comunica il tempo del frame mostrato e il
+    callback dello stream salta a quel tempo quando lo scarto supera la tolleranza.
 
     Attributes:
         video_path (str): Percorso del file video
-        target_fps (float): FPS target per la riproduzione
-        should_stop (threading.Event): Flag per la terminazione
-        audio_thread (threading.Thread): Thread per la riproduzione dell'audio
         _pending_seek (float | None): Risincronizzazione pendente, applicata dal callback
         _paused (bool): In pausa il callback emette silenzio senza avanzare audio_time
         underflows (int): Numero di callback con status non vuoto (underflow/overflow)
         audio_time (float): Tempo corrente di riproduzione audio in secondi
-        video_time (float): Tempo corrente di riproduzione video in secondi
         sync_tolerance (float): Tolleranza di sincronizzazione in secondi
-        playback_started (bool): Indica se la riproduzione è iniziata
-        resync_event (threading.Event): Flag per forzare la risincronizzazione
         initialized (bool): Indica se l'audio è stato inizializzato
     """
 
-    def __init__(self, video_path, target_fps=None):
+    def __init__(self, video_path):
         """
         Inizializza il player audio.
 
         Args:
             video_path (str): Percorso del file video
-            target_fps (float, optional): FPS target per la riproduzione
         """
         self.video_path = video_path
-        self.target_fps = target_fps
-        self.should_stop = threading.Event()
-        self.audio_thread = None
         self._pending_seek = None
         self._paused = False
         self.underflows = 0
         self.audio_time = 0.0
-        self.video_time = 0.0
         self.sync_tolerance = 0.1  # 100ms di tolleranza per la sincronizzazione
         self.logger = logging.getLogger('AudioPlayer')
-        self.playback_started = False
-        self.resync_event = threading.Event()
-        self.audio_clip = None
         self.stream = None
         self.audio_array = None
         self.samplerate = 0
@@ -167,38 +152,12 @@ class AudioPlayer:
         outdata[n:] = 0
         self.audio_time += frames / self.samplerate
 
-    def _audio_thread_func(self):
-        """
-        Funzione per il thread di riproduzione audio.
-
-        Avvia lo stream audio e gestisce il ciclo di vita della riproduzione.
-        """
-        self.logger.info("Thread audio avviato")
-
-        try:
-            # Crea uno stream audio
-            with sd.OutputStream(
-                    samplerate=self.samplerate,
-                    channels=2,
-                    callback=self._audio_callback
-            ) as self.stream:
-                self.logger.info("Riproduzione audio avviata")
-                self.playback_started = True
-
-                # Attendi che il thread debba terminare
-                while not self.should_stop.is_set():
-                    time.sleep(0.1)
-
-        except Exception as e:
-            self.logger.error(f"Errore nella riproduzione audio: {e}")
-        finally:
-            self.logger.info("Thread audio terminato")
-
     def start(self):
         """
         Avvia la riproduzione dell'audio.
 
-        Inizializza l'audio se non è già stato fatto e avvia il thread di riproduzione.
+        Inizializza l'audio se non è già stato fatto e apre lo stream di sounddevice
+        (il callback gira sul thread audio della libreria).
 
         Returns:
             bool: True se l'avvio è avvenuto con successo, False altrimenti
@@ -207,12 +166,14 @@ class AudioPlayer:
             self.logger.warning("Audio non disponibile o non inizializzato")
             return False
 
-        # Avvia il thread audio
-        self.audio_thread = threading.Thread(
-            target=self._audio_thread_func,
-            daemon=True
-        )
-        self.audio_thread.start()
+        try:
+            self.stream = sd.OutputStream(samplerate=self.samplerate, channels=2, callback=self._audio_callback)
+            self.stream.start()
+        except Exception as e:
+            self.logger.error(f"Errore nella riproduzione audio: {e}")
+            self.stop()
+            return False
+        self.logger.info("Riproduzione audio avviata")
         return True
 
     def update_video_time(self, current_time):
@@ -225,10 +186,8 @@ class AudioPlayer:
         Args:
             current_time (float): Tempo corrente di riproduzione video in secondi
         """
-        self.video_time = current_time
-
         # Richiede una risincronizzazione (applicata dal callback) se la differenza è significativa
-        if abs(self.audio_time - self.video_time) > self.sync_tolerance:
+        if abs(self.audio_time - current_time) > self.sync_tolerance:
             self._pending_seek = current_time
 
     def set_paused(self, paused):
@@ -250,51 +209,19 @@ class AudioPlayer:
         Args:
             t (float): Tempo di destinazione in secondi
         """
-        self.video_time = t
         self._pending_seek = t
 
     def stop(self):
-        """
-        Ferma la riproduzione dell'audio con gestione ottimizzata delle risorse.
-
-        Implementa una chiusura non bloccante con un timeout molto breve per evitare
-        di bloccare l'applicazione durante la chiusura.
-        """
-        if not hasattr(self, 'should_stop') or self.should_stop.is_set():
-            # Già in fase di chiusura o non inizializzato
-            return
-
-        self.logger.info("Arresto riproduzione audio")
-        if self.underflows:
-            self.logger.warning(f"Underflow/overflow audio: {self.underflows}")
-        self.should_stop.set()
-
-        # Timeout ridotto per il join del thread audio
-        if hasattr(self, 'audio_thread') and self.audio_thread and self.audio_thread.is_alive():
-            # Timeout di soli 100ms - se non termina velocemente, continuiamo
-            self.audio_thread.join(timeout=0.1)
-
-        # Chiudi le risorse audio in modo non bloccante
-        if hasattr(self, 'stream') and self.stream:
+        """Ferma la riproduzione e rilascia stream e campioni (idempotente)."""
+        stream, self.stream = self.stream, None
+        if stream is not None:
+            self.logger.info("Arresto riproduzione audio")
+            if self.underflows:
+                self.logger.warning(f"Underflow/overflow audio: {self.underflows}")
             try:
-                # Interrompi il callback loop di sounddevice
-                self.stream.abort()
+                stream.abort()  # senza attendere lo svuotamento dei buffer
+                stream.close()
             except Exception as e:
-                self.logger.error(f"Errore durante l'abort dello stream audio: {e}")
-            finally:
-                self.stream = None
-
-        # Rilascia l'audio clip
-        if hasattr(self, 'audio_clip') and self.audio_clip:
-            try:
-                self.audio_clip = None  # Rilascia immediatamente il riferimento
-            except Exception as e:
-                self.logger.error(f"Errore durante la chiusura dell'audio clip: {e}")
-
-        # Rilascia immediatamente le risorse di memoria
-        if hasattr(self, 'audio_array'):
-            self.audio_array = None
-
+                self.logger.error(f"Errore durante la chiusura dello stream audio: {e}")
+        self.audio_array = None
         self.initialized = False
-        self.playback_started = False
-        self.logger.info("Risorse audio rilasciate")

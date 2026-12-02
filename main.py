@@ -331,7 +331,7 @@ def run_high_performance_mode(args, video_info, ascii_dimensions, ascii_palette,
             sys.stdout.flush()
 
             if args.audio:
-                audio = _start_audio(args.video_path, fps, logger)
+                audio = _start_audio(args.video_path, logger)
 
             drawn = run_playback(source, fps, display, threading.Event(),
                                  loop=not args.no_loop, stats=stats, audio=audio, controls=keys)
@@ -434,7 +434,7 @@ def _pipeline_exit_code(source, logger):
     return 1
 
 
-def _start_audio(video_path, fps, logger):
+def _start_audio(video_path, logger):
     """
     Avvia l'audio del video; in caso di problemi continua senza audio.
 
@@ -443,7 +443,7 @@ def _start_audio(video_path, fps, logger):
     """
     try:
         from audio_player import AudioPlayer
-        player = AudioPlayer(video_path, fps)
+        player = AudioPlayer(video_path)
         if player.initialize() and player.start():
             logger.info("Riproduzione audio avviata")
             return player
@@ -494,7 +494,7 @@ def run_standard_mode(args, video_info, ascii_palette, logger):
             sys.stdout.flush()
 
             if args.audio:
-                audio = _start_audio(args.video_path, effective_fps, logger)
+                audio = _start_audio(args.video_path, logger)
 
             drawn = run_playback(source, effective_fps, display, threading.Event(),
                                  loop=False, stats=stats, audio=audio, controls=keys,
