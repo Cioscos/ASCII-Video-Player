@@ -101,15 +101,8 @@ def render_calibration_frame(width, height):
     sys.stdout.write("\n[CALIBRAZIONE] Premi ENTER quando il frame e' visualizzato correttamente")
     sys.stdout.flush()
 
-    # Attendi l'input dell'utente
-    try:
-        input()
-    except KeyboardInterrupt:
-        # Gestisci CTRL+C durante la calibrazione
-        sys.stdout.write(SHOW_CURSOR)
-        sys.stdout.write("\n\nCalibrazione interrotta.\n")
-        sys.stdout.flush()
-        sys.exit(1)
+    # Attendi l'input dell'utente (Ctrl+C viene gestito dal chiamante)
+    input()
 
     # Resetta completamente il terminale (rimuove lo scrollback buffer)
     sys.stdout.write(RESET_TERMINAL)

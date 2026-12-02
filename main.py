@@ -570,6 +570,12 @@ def play(args):
     try:
         render_calibration_frame(width, new_height)
         logger.info("Calibrazione completata con successo")
+    except KeyboardInterrupt:
+        # Come Ctrl+C in riproduzione: uscita pulita (dal menu si torna al menu senza errori)
+        logger.info("Calibrazione interrotta da tastiera")
+        sys.stdout.write(RESET_AND_SHOW_CURSOR + "\n")
+        sys.stdout.flush()
+        return 0
     except Exception as e:
         logger.error(f"Errore durante la calibrazione: {e}")
 
