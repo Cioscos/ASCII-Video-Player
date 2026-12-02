@@ -1,8 +1,13 @@
+import glob
 import logging
 import os
 import shutil
 import sys
 from datetime import datetime
+
+
+# Numero massimo di file ascii_video_*.log tenuti in logs/
+MAX_LOG_FILES = 20
 
 
 def setup_logging(log_fps=False, log_performance=False, console_level=logging.WARNING):
@@ -22,6 +27,14 @@ def setup_logging(log_fps=False, log_performance=False, console_level=logging.WA
     """
     # Crea la directory dei log se non esiste
     os.makedirs('logs', exist_ok=True)
+
+    # Tiene solo i log più recenti; i log dei processi figli ripartono a ogni riproduzione
+    old_logs = sorted(glob.glob('logs/ascii_video_*.log'))[:-(MAX_LOG_FILES - 1)]
+    for path in old_logs + ['logs/Reader.log', 'logs/Converter.log']:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
     # Nome file univoco basato sulla data e ora
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
