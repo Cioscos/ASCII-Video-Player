@@ -4,6 +4,9 @@ import time
 import threading
 import logging
 
+# Campioni per blocco nella decodifica della traccia audio
+_DECODE_CHUNK = 50000
+
 
 class AudioPlayer:
     """
@@ -99,8 +102,11 @@ class AudioPlayer:
                 self.logger.warning("Il video non contiene audio")
                 return False
 
-            samples = audio_clip.to_soundarray()
             samplerate = audio_clip.fps
+            # A blocchi in float32: to_soundarray() terrebbe in memoria l'intera traccia in float64.
+            # shortcut: la traccia resta tutta in RAM (~1,3 GB/ora a 48 kHz stereo), passare allo streaming per video molto lunghi
+            samples = np.concatenate([np.asarray(chunk, dtype=np.float32)
+                                      for chunk in audio_clip.iter_chunks(chunksize=_DECODE_CHUNK)])
             duration = audio_clip.duration
             self.load_array(samples, samplerate)
             self.logger.info(f"Audio estratto: {self.samplerate} Hz, durata: {duration} sec")
